@@ -1,0 +1,243 @@
+{
+  "name": "Puente — Cargar notas y detección automática",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "puente-cargar-notas",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "b2c3d4e5-2222-4b3c-8d4e-000000000001",
+      "name": "Webhook cargar notas",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "3c8d1f42-9ab0-4e7c-b5a1-6f2e8d90c437"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "body",
+        "options": {}
+      },
+      "id": "b2c3d4e5-2222-4b3c-8d4e-000000000002",
+      "name": "Dividir filas",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO notas_asistencia (alumno, fecha_corte, asistencia_pct, promedio_notas)\nVALUES ($1, CURRENT_DATE, $2, $3)\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ $json.alumno }}, {{ $json.asistencia_pct }}, {{ $json.promedio_notas }}"
+        }
+      },
+      "id": "b2c3d4e5-2222-4b3c-8d4e-000000000003",
+      "name": "Insertar nota del corte",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  $1::text AS alumno,\n  $2::numeric AS asistencia_pct,\n  $3::numeric AS promedio_notas,\n  (SELECT to_jsonb(s) FROM sugerencias s WHERE s.alumno = $1::text) AS caso,\n  (SELECT to_jsonb(n) FROM (\n     SELECT asistencia_pct, promedio_notas, fecha_corte\n     FROM notas_asistencia\n     WHERE alumno = $1::text\n     ORDER BY fecha_corte DESC, id DESC\n     OFFSET 1 LIMIT 1\n  ) n) AS nota_anterior;",
+        "options": {
+          "queryReplacement": "={{ $('Dividir filas').item.json.alumno }}, {{ $('Dividir filas').item.json.asistencia_pct }}, {{ $('Dividir filas').item.json.promedio_notas }}"
+        }
+      },
+      "id": "b2c3d4e5-2222-4b3c-8d4e-000000000004",
+      "name": "Traer caso y nota anterior",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [660, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Reglas de detección automática (umbrales ajustables):\n// - Caso aprobado que MEJORA: asistencia +10 pts O promedio +2 pts => cerrar.\n// - Sin caso y EMPEORA: asistencia -10 pts, o asistencia < 85, o promedio -2 pts => crear alerta.\nconst d = $json;\nconst caso = d.caso ?? null;\nconst anterior = d.nota_anterior ?? null;\nconst num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));\n\nconst asistencia = num(d.asistencia_pct);\nconst promedio = num(d.promedio_notas);\n\nlet accion = 'nada';\nlet resultado = null;\nlet alerta = null;\nlet prioridad = null;\n\nif (caso && caso.estado === 'aprobada') {\n  const baseAsist = num(caso.asistencia_inicial);\n  const baseProm = num(caso.promedio_inicial);\n  const mejoraAsistencia = asistencia !== null && baseAsist !== null && asistencia - baseAsist >= 10;\n  const mejoraPromedio = promedio !== null && baseProm !== null && promedio - baseProm >= 2;\n  if (mejoraAsistencia || mejoraPromedio) {\n    accion = 'cerrar';\n    const partes = [];\n    if (mejoraAsistencia) partes.push(`Asistencia mejoró de ${baseAsist}% a ${asistencia}%`);\n    if (mejoraPromedio) partes.push(`Promedio de notas mejoró de ${baseProm} a ${promedio}`);\n    resultado = `Cierre automático por datos: ${partes.join(' y ')}.`;\n  }\n} else if (!caso) {\n  const antAsist = anterior ? num(anterior.asistencia_pct) : null;\n  const antProm = anterior ? num(anterior.promedio_notas) : null;\n  const cayoAsistencia = asistencia !== null && antAsist !== null && antAsist - asistencia >= 10;\n  const asistenciaBaja = asistencia !== null && asistencia < 85;\n  const cayoPromedio = promedio !== null && antProm !== null && antProm - promedio >= 2;\n  if (cayoAsistencia || asistenciaBaja || cayoPromedio) {\n    accion = 'crear';\n    const motivos = [];\n    if (cayoAsistencia) {\n      motivos.push(`asistencia de ${d.alumno} cayó a ${asistencia}% (antes ${antAsist}%)`);\n    } else if (asistenciaBaja) {\n      motivos.push(`asistencia de ${d.alumno} está en ${asistencia}% (debajo del 85%)`);\n    }\n    if (cayoPromedio) {\n      motivos.push(`promedio de notas cayó a ${promedio} (antes ${antProm})`);\n    }\n    alerta = `Alerta automática por datos: ${motivos.join('; ')}.`;\n    prioridad = cayoAsistencia || asistenciaBaja ? 'alta' : 'media';\n  }\n}\n\nreturn { json: { alumno: d.alumno, accion, resultado, alerta, prioridad } };"
+      },
+      "id": "b2c3d4e5-2222-4b3c-8d4e-000000000005",
+      "name": "Evaluar reglas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 0]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.accion }}",
+                    "rightValue": "cerrar",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "cerrar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.accion }}",
+                    "rightValue": "crear",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "crear"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b2c3d4e5-2222-4b3c-8d4e-000000000006",
+      "name": "¿Qué hacer?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [1100, 0]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE sugerencias\nSET estado = 'cerrada',\n    resultado = $1,\n    actualizado_en = NOW()\nWHERE alumno = $2\nRETURNING alumno, resultado;",
+        "options": {
+          "queryReplacement": "={{ $json.resultado }}, {{ $json.alumno }}"
+        }
+      },
+      "id": "b2c3d4e5-2222-4b3c-8d4e-000000000007",
+      "name": "Cerrar caso automáticamente",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1320, -120]
+    },
+    {
+      "parameters": {
+        "sendTo": "CAMBIAR-CORREO-DESTINO@ejemplo.com",
+        "subject": "=Caso cerrado automáticamente: {{ $json.alumno }}",
+        "emailType": "text",
+        "message": "=Hola:\n\nEl caso de {{ $json.alumno }} se cerró automáticamente porque sus datos mejoraron.\n\n{{ $json.resultado }}\n\n— Sistema Puente",
+        "options": {}
+      },
+      "id": "b2c3d4e5-2222-4b3c-8d4e-000000000008",
+      "name": "Avisar cierre por Gmail",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1540, -120]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Eres el asistente de acompañamiento estudiantil de una escuela. Se detectó esta situación a partir de los datos de asistencia y notas (no hay observaciones de profesores todavía):\n\n{{ $json.alerta }}\n\nEscribe en español una sugerencia breve (3 a 5 oraciones) y accionable para que la coordinadora acompañe a {{ $json.alumno }}. Responde únicamente con el texto de la sugerencia, sin encabezados ni viñetas."
+      },
+      "id": "b2c3d4e5-2222-4b3c-8d4e-000000000009",
+      "name": "Generar sugerencia (LLM)",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [1320, 140]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "claude-sonnet-5",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "b2c3d4e5-2222-4b3c-8d4e-000000000010",
+      "name": "Anthropic Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [1320, 320]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO sugerencias (alumno, numero_senales, sugerencia, prioridad, actualizado_en, estado)\nVALUES ($1, 1, $2, $3, NOW(), 'pendiente')\nON CONFLICT (alumno) DO UPDATE\nSET sugerencia = EXCLUDED.sugerencia,\n    prioridad = EXCLUDED.prioridad,\n    actualizado_en = NOW(),\n    estado = 'pendiente'\nRETURNING alumno;",
+        "options": {
+          "queryReplacement": "={{ $('Evaluar reglas').item.json.alumno }}, {{ $json.text }}, {{ $('Evaluar reglas').item.json.prioridad }}"
+        }
+      },
+      "id": "b2c3d4e5-2222-4b3c-8d4e-000000000011",
+      "name": "Crear caso pendiente",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1540, 140]
+    }
+  ],
+  "connections": {
+    "Webhook cargar notas": {
+      "main": [
+        [ { "node": "Dividir filas", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Dividir filas": {
+      "main": [
+        [ { "node": "Insertar nota del corte", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Insertar nota del corte": {
+      "main": [
+        [ { "node": "Traer caso y nota anterior", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Traer caso y nota anterior": {
+      "main": [
+        [ { "node": "Evaluar reglas", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Evaluar reglas": {
+      "main": [
+        [ { "node": "¿Qué hacer?", "type": "main", "index": 0 } ]
+      ]
+    },
+    "¿Qué hacer?": {
+      "main": [
+        [ { "node": "Cerrar caso automáticamente", "type": "main", "index": 0 } ],
+        [ { "node": "Generar sugerencia (LLM)", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Cerrar caso automáticamente": {
+      "main": [
+        [ { "node": "Avisar cierre por Gmail", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Generar sugerencia (LLM)": {
+      "main": [
+        [ { "node": "Crear caso pendiente", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Anthropic Chat Model": {
+      "ai_languageModel": [
+        [ { "node": "Generar sugerencia (LLM)", "type": "ai_languageModel", "index": 0 } ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

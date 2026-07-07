@@ -1,0 +1,86 @@
+{
+  "name": "Puente — Cerrar caso",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "puente-cerrar-caso",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "a1b2c3d4-1111-4a2b-9c3d-000000000001",
+      "name": "Webhook cerrar caso",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "7f3e9a20-52c1-4b8e-a6d4-8b21f0c4d9e1"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE sugerencias\nSET estado = 'cerrada',\n    resultado = $1,\n    actualizado_en = NOW()\nWHERE alumno = $2\nRETURNING alumno, resultado;",
+        "options": {
+          "queryReplacement": "={{ $json.body.resultado }}, {{ $json.body.alumno }}"
+        }
+      },
+      "id": "a1b2c3d4-1111-4a2b-9c3d-000000000002",
+      "name": "Cerrar caso en Postgres",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "sendTo": "CAMBIAR-CORREO-DESTINO@ejemplo.com",
+        "subject": "=Caso cerrado: {{ $('Webhook cerrar caso').item.json.body.alumno }}",
+        "emailType": "text",
+        "message": "=Hola:\n\nEl caso de {{ $('Webhook cerrar caso').item.json.body.alumno }} se cerró desde el panel Puente.\n\nResultado registrado:\n{{ $('Webhook cerrar caso').item.json.body.resultado }}\n\n— Sistema Puente",
+        "options": {}
+      },
+      "id": "a1b2c3d4-1111-4a2b-9c3d-000000000003",
+      "name": "Avisar por Gmail",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"ok\": true, \"alumno\": \"{{ $('Webhook cerrar caso').item.json.body.alumno }}\" }",
+        "options": {}
+      },
+      "id": "a1b2c3d4-1111-4a2b-9c3d-000000000004",
+      "name": "Responder al frontend",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, 0]
+    }
+  ],
+  "connections": {
+    "Webhook cerrar caso": {
+      "main": [
+        [
+          { "node": "Cerrar caso en Postgres", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Cerrar caso en Postgres": {
+      "main": [
+        [
+          { "node": "Avisar por Gmail", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Avisar por Gmail": {
+      "main": [
+        [
+          { "node": "Responder al frontend", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
