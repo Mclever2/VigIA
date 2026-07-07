@@ -6,10 +6,7 @@ import Login from './pages/Login'
 import CasosHoy from './pages/CasosHoy'
 import CasoDetalle from './pages/CasoDetalle'
 import Cerrados from './pages/Cerrados'
-
-function Placeholder({ title }: { title: string }) {
-  return <p className="text-slate-500">{title} — próximamente.</p>
-}
+import CargarNotas from './pages/CargarNotas'
 
 export default function App() {
   return (
@@ -21,7 +18,7 @@ export default function App() {
             <Route index element={<CasosHoy />} />
             <Route path="caso/:alumno" element={<CasoDetalle />} />
             <Route path="cerrados" element={<Cerrados />} />
-            <Route path="cargar" element={<Placeholder title="Cargar datos" />} />
+            <Route path="cargar" element={<CargarNotas />} />
           </Route>
         </Route>
       </Routes>
