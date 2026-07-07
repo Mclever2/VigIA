@@ -1,0 +1,14 @@
+node_modules
+dist
+*.local
+
+# Secretos: nunca se suben. Usa .env.example como plantilla.
+.env
+.env.*
+!.env.example
+
+# Editor / SO
+.vscode/
+.idea/
+.DS_Store
+*.log
