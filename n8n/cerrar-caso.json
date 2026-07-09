@@ -20,7 +20,7 @@
         "operation": "executeQuery",
         "query": "UPDATE sugerencias\nSET estado = 'cerrada',\n    resultado = $1,\n    actualizado_en = NOW()\nWHERE alumno = $2\nRETURNING alumno, resultado;",
         "options": {
-          "queryReplacement": "={{ $json.body.resultado }}, {{ $json.body.alumno }}"
+          "queryReplacement": "={{ [$json.body.resultado, $json.body.alumno] }}"
         }
       },
       "id": "a1b2c3d4-1111-4a2b-9c3d-000000000002",

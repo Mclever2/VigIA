@@ -1,0 +1,256 @@
+{
+  "name": "Puente — Agendar reunión",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "puente-agendar-reunion",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "c3d4e5f6-3333-4c4d-9e5f-000000000001",
+      "name": "Webhook agendar reunion",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "9d2e7b41-0af3-4c1d-8e62-1a5b9c73e408"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO reuniones (alumno, fecha_reunion, lugar, con_quien, canal, destinatario, estado, notas)\nVALUES ($1, $2, $3, $4, $5, $6, 'propuesta', $7)\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [$json.body.alumno, $json.body.fecha_reunion, $json.body.lugar, $json.body.con_quien, $json.body.canal, $json.body.destinatario, $json.body.notas] }}"
+        }
+      },
+      "id": "c3d4e5f6-3333-4c4d-9e5f-000000000002",
+      "name": "Insertar reunión",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Webhook agendar reunion').item.json.body.canal }}",
+              "rightValue": "telegram",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c3d4e5f6-3333-4c4d-9e5f-000000000003",
+      "name": "¿Canal Telegram?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Webhook agendar reunion').item.json.body.destinatario }}",
+        "text": "=📅 Reunión propuesta para {{ $('Webhook agendar reunion').item.json.body.alumno }}\n\nFecha: {{ DateTime.fromISO($('Webhook agendar reunion').item.json.body.fecha_reunion).setZone('America/Lima').toFormat('dd/LL/yyyy HH:mm') }}\nCon: {{ $('Webhook agendar reunion').item.json.body.con_quien }}\n{{ $('Webhook agendar reunion').item.json.body.lugar }}\n\n¿Confirmas la reunión o prefieres otra fecha?",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "✅ Confirmar",
+                    "additionalFields": {
+                      "callback_data": "=confirmar:{{ $json.id }}"
+                    }
+                  },
+                  {
+                    "text": "🔄 Pedir otra fecha",
+                    "additionalFields": {
+                      "callback_data": "=reprogramar:{{ $json.id }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {}
+      },
+      "id": "c3d4e5f6-3333-4c4d-9e5f-000000000004",
+      "name": "Enviar por Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [660, -140]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Webhook agendar reunion').item.json.body.destinatario }}",
+        "subject": "=Reunión por {{ $('Webhook agendar reunion').item.json.body.alumno }} — Institución Educativa",
+        "emailType": "text",
+        "message": "=Estimada familia / tutora:\n\nLes invitamos a una reunión de acompañamiento por {{ $('Webhook agendar reunion').item.json.body.alumno }}.\n\n📅 Fecha: {{ DateTime.fromISO($('Webhook agendar reunion').item.json.body.fecha_reunion).setZone('America/Lima').toFormat('dd/LL/yyyy HH:mm') }}\n👥 Participan: {{ $('Webhook agendar reunion').item.json.body.con_quien }}\n📍 Lugar: {{ $('Webhook agendar reunion').item.json.body.lugar }}\n\nMotivo: {{ $('Webhook agendar reunion').item.json.body.notas }}\n\nSi necesitan otra fecha, respondan a este correo.\n\n— Coordinación · Sistema Puente",
+        "options": {}
+      },
+      "id": "c3d4e5f6-3333-4c4d-9e5f-000000000005",
+      "name": "Enviar por Gmail",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [660, 140]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"ok\": true }",
+        "options": {}
+      },
+      "id": "c3d4e5f6-3333-4c4d-9e5f-000000000006",
+      "name": "Responder al frontend",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [900, 0]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT o.alumno, o.chat_id, COALESCE(NULLIF(o.remitente, ''), 'docente') AS remitente\nFROM observaciones o\nWHERE o.alumno = $1 AND o.chat_id IS NOT NULL AND o.chat_id <> ''\nORDER BY o.fecha DESC\nLIMIT 1;",
+        "options": {
+          "queryReplacement": "={{ [$('Webhook agendar reunion').item.json.body.alumno] }}"
+        }
+      },
+      "id": "c3d4e5f6-3333-4c4d-9e5f-000000000007",
+      "name": "Buscar profesor reportante",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1120, 0],
+      "notes": "MODO PRUEBA: tras enviar la citación, se preguntan de inmediato. En producción, desconecta 'Responder al frontend' → este nodo y usa el workflow 'Encuesta programada' (espera 1 semana tras la reunión). Si el alumno no tiene observaciones por Telegram, no devuelve filas y la cadena termina aquí sin error."
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=En un colegio se acaba de agendar una reunión de acompañamiento por el estudiante {{ $json.alumno }}. El docente {{ $json.remitente }} fue quien reportó la situación por Telegram.\n\nRedacta 3 preguntas breves y concretas en español dirigidas a ese docente para hacer seguimiento de {{ $json.alumno }} (ánimo y participación en clase, asistencia o puntualidad, cambios que haya notado desde el reporte).\n\nResponde ÚNICAMENTE un arreglo JSON de 3 strings, sin texto adicional. Ejemplo del formato: [\"pregunta 1\",\"pregunta 2\",\"pregunta 3\"]"
+      },
+      "id": "c3d4e5f6-3333-4c4d-9e5f-000000000008",
+      "name": "Redactar preguntas (LLM)",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [1340, 0]
+    },
+    {
+      "parameters": {
+        "model": { "__rl": true, "value": "claude-sonnet-5", "mode": "id" },
+        "options": {}
+      },
+      "id": "c3d4e5f6-3333-4c4d-9e5f-000000000009",
+      "name": "Anthropic Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [1340, 200]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Parsea las preguntas del LLM; si falla, usa una plantilla con el nombre.\nconst alumno = $('Buscar profesor reportante').item.json.alumno;\nconst chatId = $('Buscar profesor reportante').item.json.chat_id;\nconst remitente = $('Buscar profesor reportante').item.json.remitente;\nlet preguntas = [];\ntry {\n  const t = ($json.text || '').replace(/```json|```/g, '').trim();\n  const arr = JSON.parse(t);\n  if (Array.isArray(arr)) preguntas = arr.map(String).map(s => s.trim()).filter(Boolean).slice(0, 5);\n} catch (e) {}\nif (!preguntas.length) {\n  preguntas = [\n    `¿Cómo has visto a ${alumno} en clase estos días?`,\n    `¿Notas cambios en su asistencia o puntualidad desde tu reporte?`,\n    `¿Hay algo puntual en lo que coordinación pueda apoyar con ${alumno}?`,\n  ];\n}\nconst texto = `Hola 👋 Seguimiento de ${alumno} (tú reportaste su situación):\\n\\n` +\n  preguntas.map((p, i) => `${i + 1}. ${p}`).join('\\n') +\n  '\\n\\nResponde a este mensaje con tus comentarios. ¡Gracias!';\nreturn { json: { alumno, chatId, remitente, preguntasJson: JSON.stringify(preguntas), texto } };"
+      },
+      "id": "c3d4e5f6-3333-4c4d-9e5f-000000000010",
+      "name": "Preparar encuesta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1560, 0]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO encuestas_docente (alumno, docente, canal, destinatario, preguntas, estado)\nVALUES ($1, $2, 'telegram', $3, $4::jsonb, 'enviada')\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [$json.alumno, $json.remitente, $json.chatId, $json.preguntasJson] }}"
+        }
+      },
+      "id": "c3d4e5f6-3333-4c4d-9e5f-000000000011",
+      "name": "Guardar encuesta",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1780, 0]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Preparar encuesta').item.json.chatId }}",
+        "text": "={{ $('Preparar encuesta').item.json.texto }}",
+        "additionalFields": {}
+      },
+      "id": "c3d4e5f6-3333-4c4d-9e5f-000000000012",
+      "name": "Enviar preguntas al profesor",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2000, 0]
+    }
+  ],
+  "connections": {
+    "Webhook agendar reunion": {
+      "main": [
+        [ { "node": "Insertar reunión", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Insertar reunión": {
+      "main": [
+        [ { "node": "¿Canal Telegram?", "type": "main", "index": 0 } ]
+      ]
+    },
+    "¿Canal Telegram?": {
+      "main": [
+        [ { "node": "Enviar por Telegram", "type": "main", "index": 0 } ],
+        [ { "node": "Enviar por Gmail", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Enviar por Telegram": {
+      "main": [
+        [ { "node": "Responder al frontend", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Enviar por Gmail": {
+      "main": [
+        [ { "node": "Responder al frontend", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Responder al frontend": {
+      "main": [
+        [ { "node": "Buscar profesor reportante", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Buscar profesor reportante": {
+      "main": [
+        [ { "node": "Redactar preguntas (LLM)", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Redactar preguntas (LLM)": {
+      "main": [
+        [ { "node": "Preparar encuesta", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Anthropic Chat Model": {
+      "ai_languageModel": [
+        [ { "node": "Redactar preguntas (LLM)", "type": "ai_languageModel", "index": 0 } ]
+      ]
+    },
+    "Preparar encuesta": {
+      "main": [
+        [ { "node": "Guardar encuesta", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Guardar encuesta": {
+      "main": [
+        [ { "node": "Enviar preguntas al profesor", "type": "main", "index": 0 } ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

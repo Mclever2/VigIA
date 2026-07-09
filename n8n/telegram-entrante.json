@@ -1,0 +1,590 @@
+{
+  "name": "Puente — Telegram entrante (observaciones + reprogramar + respuestas)",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": ["message", "callback_query"],
+        "additionalFields": {}
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000001",
+      "name": "Telegram entrante",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "webhookId": "a7c2e5f0-3d81-4b96-8e42-0c5b1a9d7f36"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Normaliza el update de Telegram a un formato simple.\nconst u = $json;\nconst cb = u.callback_query;\nif (cb) {\n  const from = cb.from || {};\n  const remitente = [from.first_name, from.last_name].filter(Boolean).join(' ') || from.username || '';\n  return { json: { tipo: 'callback', chatId: String(cb.message.chat.id), data: cb.data || '', text: '', remitente } };\n}\nconst msg = u.message || {};\nconst from = msg.from || {};\nconst remitente = [from.first_name, from.last_name].filter(Boolean).join(' ') || from.username || '';\nreturn { json: { tipo: 'texto', chatId: String((msg.chat && msg.chat.id) || ''), data: '', text: msg.text || '', remitente } };"
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000002",
+      "name": "Clasificar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.tipo }}",
+              "rightValue": "callback",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000003",
+      "name": "¿Es botón?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const [accion, id] = ($json.data || '').split(':');\nreturn { json: { ...$json, accion: accion || '', reunionId: id || '' } };"
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000004",
+      "name": "Leer botón",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, -220]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+                "conditions": [
+                  { "leftValue": "={{ $json.accion }}", "rightValue": "confirmar", "operator": { "type": "string", "operation": "equals" } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "confirmar"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+                "conditions": [
+                  { "leftValue": "={{ $json.accion }}", "rightValue": "reprogramar", "operator": { "type": "string", "operation": "equals" } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reprogramar"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000005",
+      "name": "¿Confirmar o reprogramar?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [880, -220]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE reuniones SET estado = 'confirmada' WHERE id = $1 RETURNING id;",
+        "options": { "queryReplacement": "={{ [$json.reunionId] }}" }
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000006",
+      "name": "Confirmar reunión",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1100, -300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Clasificar').item.json.chatId }}",
+        "text": "✅ ¡Gracias! La reunión quedó confirmada.",
+        "additionalFields": {}
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000007",
+      "name": "Avisar confirmada",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1320, -300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE reuniones SET estado = 'reprogramada', notas = 'Esperando nueva fecha del destinatario' WHERE id = $1 RETURNING id;",
+        "options": { "queryReplacement": "={{ [$json.reunionId] }}" }
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000008",
+      "name": "Marcar reprogramada",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1100, -140]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Clasificar').item.json.chatId }}",
+        "text": "De acuerdo. Escríbeme el día y la hora que prefieres (por ejemplo: \"viernes 15 a las 3pm\") y la reagendo.",
+        "additionalFields": {}
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000009",
+      "name": "Pedir nueva fecha",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1320, -140]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  COALESCE((SELECT id FROM reuniones WHERE destinatario = $1 AND estado = 'reprogramada' ORDER BY creado_en DESC LIMIT 1)::text, '') AS reunion_id,\n  COALESCE((SELECT id FROM encuestas_docente WHERE destinatario = $1 AND estado = 'enviada' ORDER BY creado_en DESC LIMIT 1)::text, '') AS encuesta_id;",
+        "options": { "queryReplacement": "={{ [$json.chatId] }}" }
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000010",
+      "name": "Buscar pendientes",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [660, 200]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+                "conditions": [
+                  { "leftValue": "={{ $json.reunion_id }}", "rightValue": "", "operator": { "type": "string", "operation": "notEmpty", "singleValue": true } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reagendar"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+                "conditions": [
+                  { "leftValue": "={{ $json.reunion_id }}", "rightValue": "", "operator": { "type": "string", "operation": "empty", "singleValue": true } },
+                  { "leftValue": "={{ $json.encuesta_id }}", "rightValue": "", "operator": { "type": "string", "operation": "notEmpty", "singleValue": true } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "respuesta_encuesta"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+                "conditions": [
+                  { "leftValue": "={{ $json.reunion_id }}", "rightValue": "", "operator": { "type": "string", "operation": "empty", "singleValue": true } },
+                  { "leftValue": "={{ $json.encuesta_id }}", "rightValue": "", "operator": { "type": "string", "operation": "empty", "singleValue": true } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "observacion"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000011",
+      "name": "¿Qué responde?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [880, 200]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Hoy es {{ $now.setZone('America/Lima').toISO() }} (zona America/Lima). Una persona pidió reagendar una reunión con este mensaje: \"{{ $('Clasificar').item.json.text }}\". Devuelve ÚNICAMENTE la fecha y hora resultante en formato ISO 8601 con offset (ej. 2026-07-15T15:00:00-05:00). Si no menciona hora, usa las 09:00. No expliques nada, responde solo el ISO."
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000012",
+      "name": "Interpretar fecha (LLM)",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [1100, 40]
+    },
+    {
+      "parameters": {
+        "model": { "__rl": true, "value": "claude-sonnet-5", "mode": "id" },
+        "options": {}
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000013",
+      "name": "Anthropic Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [880, 560]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE reuniones SET fecha_reunion = $1::timestamptz, estado = 'confirmada', notas = 'Reprogramada por el destinatario' WHERE id = $2 RETURNING id, fecha_reunion;",
+        "options": { "queryReplacement": "={{ [$json.text, $('Buscar pendientes').item.json.reunion_id] }}" }
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000014",
+      "name": "Reagendar reunión",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1320, 40]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Clasificar').item.json.chatId }}",
+        "text": "=✅ Listo, reagendé la reunión para {{ DateTime.fromISO($json.fecha_reunion).setZone('America/Lima').toFormat('dd/LL/yyyy HH:mm') }}.",
+        "additionalFields": {}
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000015",
+      "name": "Avisar reagendada",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1540, 40]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE encuestas_docente SET respuestas = $1, estado = 'respondida', respondido_en = NOW() WHERE id = $2 RETURNING id, alumno;",
+        "options": { "queryReplacement": "={{ [$('Clasificar').item.json.text, $('Buscar pendientes').item.json.encuesta_id] }}" }
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000016",
+      "name": "Guardar respuesta docente",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1100, 220]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Clasificar').item.json.chatId }}",
+        "text": "¡Gracias! Registré tu respuesta. 🙌",
+        "additionalFields": {}
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000017",
+      "name": "Agradecer respuesta",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1320, 220]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Eres el asistente de un colegio que recibe mensajes de profesores por Telegram. Mensaje recibido: \"{{ $('Clasificar').item.json.text }}\"\n\nSi el mensaje reporta algo sobre un estudiante (nombre + situación), responde SOLO este JSON, sin nada más:\n{\"alumno\":\"Nombre tal como lo escribió el profesor\",\"resumen\":\"la situación en una frase corta\",\"prioridad\":\"alta|media|baja\",\"sugerencia\":\"plan de acción concreto de 2 a 3 oraciones en español para que coordinación acompañe al estudiante\"}\n\nReglas de prioridad: alta si hay riesgo serio (faltas repetidas, aislamiento, posible maltrato, cambios bruscos); media para tardanzas o bajo rendimiento; baja para seguimiento leve.\nSi el mensaje NO menciona a un estudiante identificable (saludos, preguntas, otros temas), responde SOLO: {\"alumno\":\"\"}"
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000018",
+      "name": "Entender observación (LLM)",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [1100, 420]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Parsea el JSON del LLM; si falla o no hay alumno, queda alumno=''\nlet out = { alumno: '', resumen: '', prioridad: 'media', sugerencia: '' };\ntry {\n  const t = ($json.text || '').replace(/```json|```/g, '').trim();\n  const j = JSON.parse(t);\n  out.alumno = String(j.alumno || '').trim();\n  out.resumen = String(j.resumen || '').trim();\n  out.prioridad = ['alta', 'media', 'baja'].includes(j.prioridad) ? j.prioridad : 'media';\n  out.sugerencia = String(j.sugerencia || '').trim();\n} catch (e) {}\nreturn { json: {\n  ...out,\n  chatId: $('Clasificar').item.json.chatId,\n  remitente: $('Clasificar').item.json.remitente,\n  textoOriginal: $('Clasificar').item.json.text,\n} };"
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000019",
+      "name": "Parsear observación",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1320, 420]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            { "leftValue": "={{ $json.alumno }}", "rightValue": "", "operator": { "type": "string", "operation": "notEmpty", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000020",
+      "name": "¿Se identificó alumno?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1540, 420]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH obs AS (\n  INSERT INTO observaciones (alumno, canal, remitente, texto, chat_id)\n  VALUES ($1, 'telegram', $2, $3, $4)\n  RETURNING alumno\n)\nINSERT INTO sugerencias (alumno, numero_senales, sugerencia, prioridad, actualizado_en, estado)\nVALUES ($1, 1, $5, $6, NOW(), 'pendiente')\nON CONFLICT (alumno) DO UPDATE SET\n  numero_senales = sugerencias.numero_senales + 1,\n  actualizado_en = NOW(),\n  estado = CASE WHEN sugerencias.estado = 'cerrada' THEN 'pendiente' ELSE sugerencias.estado END,\n  sugerencia = CASE WHEN sugerencias.estado = 'cerrada' THEN EXCLUDED.sugerencia ELSE sugerencias.sugerencia END,\n  prioridad = CASE WHEN sugerencias.estado = 'cerrada' THEN EXCLUDED.prioridad ELSE sugerencias.prioridad END,\n  resultado = CASE WHEN sugerencias.estado = 'cerrada' THEN NULL ELSE sugerencias.resultado END\nRETURNING alumno, numero_senales;",
+        "options": {
+          "queryReplacement": "={{ [$json.alumno, $json.remitente, $json.textoOriginal, $json.chatId, $json.sugerencia, $json.prioridad] }}"
+        }
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000021",
+      "name": "Guardar observación y caso",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1760, 340]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Clasificar').item.json.chatId }}",
+        "text": "=✅ ¡Gracias! Registré tu observación sobre {{ $('Parsear observación').item.json.alumno }}. Coordinación la verá en el panel con las demás señales del estudiante.",
+        "additionalFields": {}
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000022",
+      "name": "Confirmar al profesor",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1980, 340]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Clasificar').item.json.chatId }}",
+        "text": "No logré identificar a un estudiante en tu mensaje. Escríbeme el nombre y lo que observaste, por ejemplo: \"Juan Pérez está llegando tarde toda la semana\".",
+        "additionalFields": {}
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000023",
+      "name": "No entendí",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1760, 520]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Un docente respondió al seguimiento del estudiante {{ $('Guardar respuesta docente').item.json.alumno }} con este mensaje: \"{{ $('Clasificar').item.json.text }}\"\n\nClasifica la respuesta y responde SOLO este JSON, sin nada más:\n{\"veredicto\":\"mejora|sin_mejora|neutral\",\"resumen\":\"lo que dijo el docente en una frase corta\"}\n\nReglas: usa \"mejora\" solo si el docente indica con claridad que el estudiante está mejor (asistencia, puntualidad, ánimo, participación o rendimiento). Usa \"sin_mejora\" si dice que sigue igual, empeoró o persisten los problemas. Usa \"neutral\" si es ambiguo, mixto o no habla del estudiante."
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000024",
+      "name": "Evaluar respuesta (LLM)",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [1320, 160]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "let veredicto = 'neutral';\nlet resumen = '';\ntry {\n  const t = ($json.text || '').replace(/```json|```/g, '').trim();\n  const j = JSON.parse(t);\n  if (['mejora', 'sin_mejora', 'neutral'].includes(j.veredicto)) veredicto = j.veredicto;\n  resumen = String(j.resumen || '').trim();\n} catch (e) {}\nreturn { json: {\n  veredicto,\n  resumen,\n  alumno: $('Guardar respuesta docente').item.json.alumno,\n  respuesta: $('Clasificar').item.json.text,\n} };"
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000025",
+      "name": "Clasificar veredicto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1540, 160]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+                "conditions": [
+                  { "leftValue": "={{ $json.veredicto }}", "rightValue": "mejora", "operator": { "type": "string", "operation": "equals" } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "mejora"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+                "conditions": [
+                  { "leftValue": "={{ $json.veredicto }}", "rightValue": "sin_mejora", "operator": { "type": "string", "operation": "equals" } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "sin_mejora"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+                "conditions": [
+                  { "leftValue": "={{ $json.veredicto }}", "rightValue": "neutral", "operator": { "type": "string", "operation": "equals" } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "neutral"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000026",
+      "name": "¿Mejoró según el docente?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [1760, 160]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE sugerencias\nSET estado = 'cerrada',\n    resultado = $1,\n    actualizado_en = NOW()\nWHERE alumno = $2 AND estado <> 'cerrada'\nRETURNING alumno;",
+        "options": {
+          "queryReplacement": "={{ ['Cierre por seguimiento del docente: ' + ($json.resumen || $json.respuesta), $json.alumno] }}"
+        }
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000027",
+      "name": "Cerrar caso por seguimiento",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1980, 40]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Clasificar').item.json.chatId }}",
+        "text": "=🎉 ¡Excelente noticia! Registré tu respuesta y el caso de {{ $('Clasificar veredicto').item.json.alumno }} quedó cerrado como mejorado. ¡Gracias por el seguimiento!",
+        "additionalFields": {}
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000028",
+      "name": "Avisar cierre al docente",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2200, 40]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE sugerencias\nSET estado = 'aprobada',\n    responsable = 'Psicóloga del colegio',\n    sugerencia = $1,\n    nota_estancada = $2,\n    actualizado_en = NOW()\nWHERE alumno = $3 AND estado <> 'cerrada'\nRETURNING alumno;",
+        "options": {
+          "queryReplacement": "={{ ['Acompañamiento por psicología: evaluación individual con ' + $json.alumno + ', contacto con la familia y seguimiento con los docentes. (Escalado automático: el docente reporta que no hay mejora — ' + ($json.resumen || $json.respuesta) + ')', 'El docente reporta que no hay mejora: ' + ($json.resumen || $json.respuesta), $json.alumno] }}"
+        }
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000029",
+      "name": "Escalar a psicóloga",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1980, 180]
+    },
+    {
+      "parameters": {
+        "sendTo": "CAMBIAR-CORREO-PSICOLOGA@ejemplo.com",
+        "subject": "=Caso escalado a psicología: {{ $('Clasificar veredicto').item.json.alumno }}",
+        "emailType": "text",
+        "message": "=Hola:\n\nEl sistema escaló automáticamente el caso de {{ $('Clasificar veredicto').item.json.alumno }} a psicología: el docente que hacía el seguimiento reporta que no hay mejora.\n\nRespuesta del docente: {{ $('Clasificar veredicto').item.json.respuesta }}\n\nPor favor coordina directamente la reunión con la/el estudiante y su familia — el sistema no agenda esa reunión. Puedes ver el caso completo en el panel Puente.\n\n— Sistema Puente",
+        "options": {}
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000031",
+      "name": "Avisar a psicóloga (Gmail)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2200, 180]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Clasificar').item.json.chatId }}",
+        "text": "=Gracias por tu respuesta. Registré que {{ $('Clasificar veredicto').item.json.alumno }} aún no mejora — el caso se escaló automáticamente a la psicóloga del colegio, que coordinará los siguientes pasos.",
+        "additionalFields": {}
+      },
+      "id": "e5f6a7b8-5555-4e6f-9071-000000000030",
+      "name": "Avisar refuerzo al docente",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2420, 180]
+    }
+  ],
+  "connections": {
+    "Telegram entrante": {
+      "main": [ [ { "node": "Clasificar", "type": "main", "index": 0 } ] ]
+    },
+    "Clasificar": {
+      "main": [ [ { "node": "¿Es botón?", "type": "main", "index": 0 } ] ]
+    },
+    "¿Es botón?": {
+      "main": [
+        [ { "node": "Leer botón", "type": "main", "index": 0 } ],
+        [ { "node": "Buscar pendientes", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Leer botón": {
+      "main": [ [ { "node": "¿Confirmar o reprogramar?", "type": "main", "index": 0 } ] ]
+    },
+    "¿Confirmar o reprogramar?": {
+      "main": [
+        [ { "node": "Confirmar reunión", "type": "main", "index": 0 } ],
+        [ { "node": "Marcar reprogramada", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Confirmar reunión": {
+      "main": [ [ { "node": "Avisar confirmada", "type": "main", "index": 0 } ] ]
+    },
+    "Marcar reprogramada": {
+      "main": [ [ { "node": "Pedir nueva fecha", "type": "main", "index": 0 } ] ]
+    },
+    "Buscar pendientes": {
+      "main": [ [ { "node": "¿Qué responde?", "type": "main", "index": 0 } ] ]
+    },
+    "¿Qué responde?": {
+      "main": [
+        [ { "node": "Interpretar fecha (LLM)", "type": "main", "index": 0 } ],
+        [ { "node": "Guardar respuesta docente", "type": "main", "index": 0 } ],
+        [ { "node": "Entender observación (LLM)", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Interpretar fecha (LLM)": {
+      "main": [ [ { "node": "Reagendar reunión", "type": "main", "index": 0 } ] ]
+    },
+    "Anthropic Chat Model": {
+      "ai_languageModel": [
+        [
+          { "node": "Interpretar fecha (LLM)", "type": "ai_languageModel", "index": 0 },
+          { "node": "Entender observación (LLM)", "type": "ai_languageModel", "index": 0 },
+          { "node": "Evaluar respuesta (LLM)", "type": "ai_languageModel", "index": 0 }
+        ]
+      ]
+    },
+    "Reagendar reunión": {
+      "main": [ [ { "node": "Avisar reagendada", "type": "main", "index": 0 } ] ]
+    },
+    "Guardar respuesta docente": {
+      "main": [ [ { "node": "Evaluar respuesta (LLM)", "type": "main", "index": 0 } ] ]
+    },
+    "Evaluar respuesta (LLM)": {
+      "main": [ [ { "node": "Clasificar veredicto", "type": "main", "index": 0 } ] ]
+    },
+    "Clasificar veredicto": {
+      "main": [ [ { "node": "¿Mejoró según el docente?", "type": "main", "index": 0 } ] ]
+    },
+    "¿Mejoró según el docente?": {
+      "main": [
+        [ { "node": "Cerrar caso por seguimiento", "type": "main", "index": 0 } ],
+        [ { "node": "Escalar a psicóloga", "type": "main", "index": 0 } ],
+        [ { "node": "Agradecer respuesta", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Cerrar caso por seguimiento": {
+      "main": [ [ { "node": "Avisar cierre al docente", "type": "main", "index": 0 } ] ]
+    },
+    "Escalar a psicóloga": {
+      "main": [ [ { "node": "Avisar a psicóloga (Gmail)", "type": "main", "index": 0 } ] ]
+    },
+    "Avisar a psicóloga (Gmail)": {
+      "main": [ [ { "node": "Avisar refuerzo al docente", "type": "main", "index": 0 } ] ]
+    },
+    "Entender observación (LLM)": {
+      "main": [ [ { "node": "Parsear observación", "type": "main", "index": 0 } ] ]
+    },
+    "Parsear observación": {
+      "main": [ [ { "node": "¿Se identificó alumno?", "type": "main", "index": 0 } ] ]
+    },
+    "¿Se identificó alumno?": {
+      "main": [
+        [ { "node": "Guardar observación y caso", "type": "main", "index": 0 } ],
+        [ { "node": "No entendí", "type": "main", "index": 0 } ]
+      ]
+    },
+    "Guardar observación y caso": {
+      "main": [ [ { "node": "Confirmar al profesor", "type": "main", "index": 0 } ] ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

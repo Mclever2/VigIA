@@ -2,6 +2,7 @@ import { useState, type ChangeEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import * as XLSX from 'xlsx'
 import { formatearNumero } from '../lib/formato'
+import { FileSpreadsheet, CheckCircle2 } from 'lucide-react'
 
 interface FilaNotas {
   alumno: string
@@ -96,102 +97,120 @@ export default function CargarNotas() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="mx-auto max-w-3xl space-y-5">
       <div>
-        <h2 className="text-lg font-semibold text-slate-800">Cargar notas y asistencia</h2>
-        <p className="text-sm text-slate-500 mt-1">
-          Sube un archivo .xlsx con las columnas <code>alumno</code>,{' '}
-          <code>asistencia_pct</code> y <code>promedio_notas</code>. Los datos se procesan en n8n,
-          que además detecta mejoras y deterioros automáticamente.
+        <p className="kicker">Corte periódico</p>
+        <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-ink">
+          Cargar notas y asistencia
+        </h1>
+        <p className="mt-2 max-w-xl text-sm leading-relaxed text-ink-soft">
+          Sube el .xlsx con las columnas <code className="rounded bg-cream-deep px-1.5 py-0.5 text-xs font-semibold">alumno</code>,{' '}
+          <code className="rounded bg-cream-deep px-1.5 py-0.5 text-xs font-semibold">asistencia_pct</code> y{' '}
+          <code className="rounded bg-cream-deep px-1.5 py-0.5 text-xs font-semibold">promedio_notas</code>.
+          El sistema detecta solo quién mejora, quién empeora y quién necesita un caso nuevo.
         </p>
       </div>
 
       {enviar.isSuccess ? (
-        <div className="bg-green-50 border border-green-200 rounded-xl p-5 text-center">
-          <p className="text-green-800 font-medium">
-            ¡Listo! Se enviaron {filas.length} filas de {nombreArchivo}.
+        <div className="card px-8 py-12 text-center">
+          <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-positive-soft text-positive">
+            <CheckCircle2 className="h-7 w-7" />
+          </span>
+          <p className="mt-4 font-display text-xl font-semibold text-ink">
+            Se enviaron {filas.length} filas
           </p>
-          <p className="text-sm text-green-700 mt-1">
-            n8n está guardando los datos y revisando alertas. Los nuevos casos aparecerán en
-            “Casos de hoy” en unos minutos.
+          <p className="mx-auto mt-1.5 max-w-sm text-sm text-ink-soft">
+            n8n está guardando <strong>{nombreArchivo}</strong> y revisando alertas. Los casos
+            nuevos aparecerán en “Casos de hoy” en unos minutos.
           </p>
-          <button
-            onClick={limpiar}
-            className="mt-3 rounded-lg border border-green-300 px-4 py-2 text-sm font-medium text-green-800 hover:bg-green-100"
-          >
+          <button onClick={limpiar} className="btn btn-soft mt-6 px-5 py-2.5">
             Cargar otro archivo
           </button>
         </div>
       ) : (
         <>
-          <label className="block bg-white border-2 border-dashed border-slate-300 rounded-xl p-8 text-center cursor-pointer hover:border-indigo-400">
+          <label className="group block cursor-pointer rounded-3xl border-2 border-dashed border-line bg-paper p-10 text-center transition-colors hover:border-primary">
             <input
               type="file"
               accept=".xlsx,.xls"
               onChange={(e) => void alElegirArchivo(e)}
               className="hidden"
             />
-            <p className="text-slate-600 font-medium">
-              {nombreArchivo ? nombreArchivo : 'Haz clic para elegir el archivo .xlsx'}
+            <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-primary-soft text-primary transition-transform group-hover:-translate-y-0.5">
+              <FileSpreadsheet className="h-7 w-7" />
+            </span>
+            <p className="mt-4 font-semibold text-ink">
+              {nombreArchivo || 'Haz clic para elegir el archivo .xlsx'}
             </p>
-            <p className="text-xs text-slate-400 mt-1">
-              {nombreArchivo ? 'Haz clic de nuevo para cambiarlo' : 'Se procesa en tu navegador'}
+            <p className="mt-1 text-xs text-ink-faint">
+              {nombreArchivo
+                ? 'Haz clic de nuevo para cambiarlo'
+                : 'Se procesa en tu navegador — nada se sube hasta que confirmes'}
             </p>
           </label>
 
           {errorArchivo && (
-            <p role="alert" className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">
+            <p
+              role="alert"
+              className="rounded-xl bg-danger-soft px-4 py-3 text-sm font-medium text-danger"
+            >
               {errorArchivo}
             </p>
           )}
 
           {filas.length > 0 && (
-            <div className="bg-white rounded-xl border border-slate-200">
-              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between flex-wrap gap-2">
-                <p className="text-sm text-slate-600">
-                  Vista previa: <strong>{filas.length}</strong> filas
+            <div className="card overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
+                <p className="text-sm text-ink-soft">
+                  Vista previa: <strong className="text-ink">{filas.length}</strong> filas
                   {descartadas > 0 && (
-                    <span className="text-amber-600"> · {descartadas} sin alumno (ignoradas)</span>
+                    <span className="text-warning"> · {descartadas} sin alumno (ignoradas)</span>
                   )}
                 </p>
                 <div className="flex gap-2">
-                  <button
-                    onClick={limpiar}
-                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50"
-                  >
+                  <button onClick={limpiar} className="btn btn-ghost px-4 py-2">
                     Cancelar
                   </button>
                   <button
                     onClick={() => enviar.mutate(filas)}
                     disabled={enviar.isPending}
-                    className="rounded-lg bg-indigo-600 text-white px-4 py-1.5 text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
+                    className="btn btn-primary px-5 py-2"
                   >
                     {enviar.isPending ? 'Enviando…' : `Confirmar y enviar (${filas.length})`}
                   </button>
                 </div>
               </div>
               {enviar.error && (
-                <p role="alert" className="text-sm text-red-600 bg-red-50 mx-4 mt-3 rounded-lg px-3 py-2">
+                <p
+                  role="alert"
+                  className="mx-5 mt-4 rounded-xl bg-danger-soft px-4 py-3 text-sm font-medium text-danger"
+                >
                   No se pudo enviar: {enviar.error.message}
                 </p>
               )}
-              <div className="overflow-x-auto max-h-96 overflow-y-auto">
+              <div className="max-h-96 overflow-y-auto overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-white">
-                    <tr className="text-left text-slate-500 border-b border-slate-200">
-                      <th className="px-4 py-2 font-medium">Alumno</th>
-                      <th className="px-4 py-2 font-medium">Asistencia</th>
-                      <th className="px-4 py-2 font-medium">Promedio</th>
+                  <thead className="sticky top-0 bg-paper">
+                    <tr className="border-b border-line text-left">
+                      <th className="px-5 py-3 text-xs font-bold uppercase tracking-wider text-ink-faint">
+                        Alumno
+                      </th>
+                      <th className="px-5 py-3 text-xs font-bold uppercase tracking-wider text-ink-faint">
+                        Asistencia
+                      </th>
+                      <th className="px-5 py-3 text-xs font-bold uppercase tracking-wider text-ink-faint">
+                        Promedio
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {filas.map((fila, i) => (
-                      <tr key={i} className="border-b border-slate-100 last:border-0">
-                        <td className="px-4 py-2 text-slate-800">{fila.alumno}</td>
-                        <td className="px-4 py-2 text-slate-600">
+                      <tr key={i} className="border-b border-line/50 last:border-0">
+                        <td className="px-5 py-2.5 font-medium text-ink">{fila.alumno}</td>
+                        <td className="px-5 py-2.5 text-ink-soft">
                           {formatearNumero(fila.asistencia_pct, '%')}
                         </td>
-                        <td className="px-4 py-2 text-slate-600">
+                        <td className="px-5 py-2.5 text-ink-soft">
                           {formatearNumero(fila.promedio_notas)}
                         </td>
                       </tr>

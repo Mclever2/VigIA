@@ -1,0 +1,120 @@
+{
+  "name": "Puente — Encuesta programada (1 semana después de la reunión)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "f6a7b8c9-6666-4f70-8182-000000000001",
+      "name": "Cada día a las 8am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "notes": "MODO PRODUCCIÓN. Revisa a diario qué reuniones cumplieron 1 semana y aún no tienen encuesta de seguimiento. Cuando actives este workflow, desconecta la rama de prueba de 'Agendar reunión' (Responder al frontend → Buscar profesor reportante)."
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT r.alumno, o.chat_id, COALESCE(NULLIF(o.remitente, ''), 'docente') AS remitente\nFROM reuniones r\nJOIN LATERAL (\n  SELECT chat_id, remitente\n  FROM observaciones\n  WHERE alumno = r.alumno AND chat_id IS NOT NULL AND chat_id <> ''\n  ORDER BY fecha DESC\n  LIMIT 1\n) o ON TRUE\nWHERE r.estado IN ('confirmada', 'realizada', 'propuesta')\n  AND r.fecha_reunion <= NOW() - INTERVAL '7 days'\n  AND NOT EXISTS (\n    SELECT 1 FROM encuestas_docente e\n    WHERE e.alumno = r.alumno AND e.creado_en >= r.fecha_reunion\n  )\nGROUP BY r.alumno, o.chat_id, o.remitente;",
+        "options": {}
+      },
+      "id": "f6a7b8c9-6666-4f70-8182-000000000002",
+      "name": "Reuniones que cumplen 1 semana",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Hace una semana hubo una reunión de acompañamiento en el colegio por el estudiante {{ $json.alumno }}. El docente {{ $json.remitente }} fue quien reportó la situación originalmente.\n\nRedacta 3 preguntas breves y concretas en español dirigidas a ese docente para evaluar cómo va {{ $json.alumno }} después de la reunión (ánimo y participación, asistencia o puntualidad, cambios notados).\n\nResponde ÚNICAMENTE un arreglo JSON de 3 strings, sin texto adicional. Ejemplo del formato: [\"pregunta 1\",\"pregunta 2\",\"pregunta 3\"]"
+      },
+      "id": "f6a7b8c9-6666-4f70-8182-000000000003",
+      "name": "Redactar preguntas (LLM)",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "model": { "__rl": true, "value": "claude-sonnet-5", "mode": "id" },
+        "options": {}
+      },
+      "id": "f6a7b8c9-6666-4f70-8182-000000000004",
+      "name": "Anthropic Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [440, 200]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Parsea las preguntas del LLM; si falla, usa una plantilla con el nombre.\nconst alumno = $('Reuniones que cumplen 1 semana').item.json.alumno;\nconst chatId = $('Reuniones que cumplen 1 semana').item.json.chat_id;\nconst remitente = $('Reuniones que cumplen 1 semana').item.json.remitente;\nlet preguntas = [];\ntry {\n  const t = ($json.text || '').replace(/```json|```/g, '').trim();\n  const arr = JSON.parse(t);\n  if (Array.isArray(arr)) preguntas = arr.map(String).map(s => s.trim()).filter(Boolean).slice(0, 5);\n} catch (e) {}\nif (!preguntas.length) {\n  preguntas = [\n    `¿Cómo has visto a ${alumno} en clase esta semana?`,\n    `¿Notas cambios en su asistencia o puntualidad desde la reunión?`,\n    `¿Hay algo puntual en lo que coordinación pueda apoyar con ${alumno}?`,\n  ];\n}\nconst texto = `Hola 👋 Hace una semana se realizó la reunión por ${alumno} (tú reportaste su situación). Un seguimiento rápido:\\n\\n` +\n  preguntas.map((p, i) => `${i + 1}. ${p}`).join('\\n') +\n  '\\n\\nResponde a este mensaje con tus comentarios. ¡Gracias!';\nreturn { json: { alumno, chatId, remitente, preguntasJson: JSON.stringify(preguntas), texto } };"
+      },
+      "id": "f6a7b8c9-6666-4f70-8182-000000000005",
+      "name": "Preparar encuesta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 0]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO encuestas_docente (alumno, docente, canal, destinatario, preguntas, estado)\nVALUES ($1, $2, 'telegram', $3, $4::jsonb, 'enviada')\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [$json.alumno, $json.remitente, $json.chatId, $json.preguntasJson] }}"
+        }
+      },
+      "id": "f6a7b8c9-6666-4f70-8182-000000000006",
+      "name": "Guardar encuesta",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [880, 0]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Preparar encuesta').item.json.chatId }}",
+        "text": "={{ $('Preparar encuesta').item.json.texto }}",
+        "additionalFields": {}
+      },
+      "id": "f6a7b8c9-6666-4f70-8182-000000000007",
+      "name": "Enviar preguntas al profesor",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1100, 0]
+    }
+  ],
+  "connections": {
+    "Cada día a las 8am": {
+      "main": [ [ { "node": "Reuniones que cumplen 1 semana", "type": "main", "index": 0 } ] ]
+    },
+    "Reuniones que cumplen 1 semana": {
+      "main": [ [ { "node": "Redactar preguntas (LLM)", "type": "main", "index": 0 } ] ]
+    },
+    "Redactar preguntas (LLM)": {
+      "main": [ [ { "node": "Preparar encuesta", "type": "main", "index": 0 } ] ]
+    },
+    "Anthropic Chat Model": {
+      "ai_languageModel": [
+        [ { "node": "Redactar preguntas (LLM)", "type": "ai_languageModel", "index": 0 } ]
+      ]
+    },
+    "Preparar encuesta": {
+      "main": [ [ { "node": "Guardar encuesta", "type": "main", "index": 0 } ] ]
+    },
+    "Guardar encuesta": {
+      "main": [ [ { "node": "Enviar preguntas al profesor", "type": "main", "index": 0 } ] ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
+import { Link, Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import PanelAuth from '../components/PanelAuth'
 
 export default function Login() {
   const { session, loading, signIn } = useAuth()
@@ -11,7 +12,7 @@ export default function Login() {
   const [submitting, setSubmitting] = useState(false)
 
   if (!loading && session) {
-    const from = (location.state as { from?: string } | null)?.from ?? '/'
+    const from = (location.state as { from?: string } | null)?.from ?? '/app'
     return <Navigate to={from} replace />
   }
 
@@ -25,61 +26,59 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-100 px-4">
-      <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-slate-800">Puente</h1>
-          <p className="text-slate-500 mt-1">Acompañamiento estudiantil</p>
+    <PanelAuth
+      titulo="Hola de nuevo"
+      subtitulo="Entra para revisar los casos de hoy."
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label htmlFor="email" className="mb-1.5 block text-sm font-semibold text-ink">
+            Correo electrónico
+          </label>
+          <input
+            id="email"
+            type="email"
+            required
+            autoComplete="email"
+            placeholder="coordinacion@colegio.edu.pe"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="input"
+          />
         </div>
-        <form
-          onSubmit={handleSubmit}
-          className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4"
-        >
-          <div>
-            <label htmlFor="email" className="block text-sm font-medium text-slate-700 mb-1">
-              Correo electrónico
-            </label>
-            <input
-              id="email"
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
-          <div>
-            <label htmlFor="password" className="block text-sm font-medium text-slate-700 mb-1">
-              Contraseña
-            </label>
-            <input
-              id="password"
-              type="password"
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
-          {error && (
-            <p role="alert" className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">
-              {error}
-            </p>
-          )}
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full rounded-lg bg-indigo-600 text-white py-2 text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
+        <div>
+          <label htmlFor="password" className="mb-1.5 block text-sm font-semibold text-ink">
+            Contraseña
+          </label>
+          <input
+            id="password"
+            type="password"
+            required
+            autoComplete="current-password"
+            placeholder="••••••••"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="input"
+          />
+        </div>
+        {error && (
+          <p
+            role="alert"
+            className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-medium text-danger"
           >
-            {submitting ? 'Ingresando…' : 'Ingresar'}
-          </button>
-          <p className="text-xs text-slate-400 text-center">
-            El acceso lo asigna la coordinación. No hay registro público.
+            {error}
           </p>
-        </form>
-      </div>
-    </div>
+        )}
+        <button type="submit" disabled={submitting} className="btn btn-primary w-full py-3">
+          {submitting ? 'Ingresando…' : 'Ingresar'}
+        </button>
+        <p className="pt-1 text-center text-sm text-ink-soft">
+          ¿Aún no tienes cuenta?{' '}
+          <Link to="/registro" className="font-semibold text-primary hover:underline">
+            Crear cuenta
+          </Link>
+        </p>
+      </form>
+    </PanelAuth>
   )
 }

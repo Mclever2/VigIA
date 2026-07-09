@@ -1,43 +1,41 @@
-# Pipeline de referencia para Cloud Build + Cloud Run.
-# Las VITE_* llegan como substitutions al PASO DE BUILD (se hornean en el
-# bundle); el contenedor final no necesita env vars. Si prefieres no
-# pasarlas en el trigger, guárdalas en Secret Manager y léelas en este
-# paso con availableSecrets — nunca en el contenedor final.
+# Construye el frontend en Cloud Build inyectando las VITE_* en build-time
+# (quedan embebidas en el bundle estático) — mismo esquema que mentoria-web.
 #
-# Uso (ajusta _REGION y las URLs; el proyecto lo toma de gcloud config):
-#   gcloud builds submit --config cloudbuild.yaml \
-#     --substitutions=_VITE_SUPABASE_URL=...,_VITE_SUPABASE_ANON_KEY=...,_VITE_N8N_CERRAR_CASO_URL=...,_VITE_N8N_CARGAR_NOTAS_URL=...
+# Uso (desde la raíz del repo):
+#   gcloud builds submit . --config cloudbuild.yaml
+#
+# Los valores de abajo ya son los reales; si cambias un webhook de n8n,
+# actualízalo aquí (o pásalo con --substitutions=_VITE_...=...) y reconstruye.
+# La anon key de Supabase es pública por diseño (el acceso lo controla RLS).
 steps:
   - name: gcr.io/cloud-builders/docker
     args:
       - build
-      - --build-arg=VITE_SUPABASE_URL=$_VITE_SUPABASE_URL
-      - --build-arg=VITE_SUPABASE_ANON_KEY=$_VITE_SUPABASE_ANON_KEY
-      - --build-arg=VITE_N8N_CERRAR_CASO_URL=$_VITE_N8N_CERRAR_CASO_URL
-      - --build-arg=VITE_N8N_CARGAR_NOTAS_URL=$_VITE_N8N_CARGAR_NOTAS_URL
-      - -t=$_REGION-docker.pkg.dev/$PROJECT_ID/$_REPO/puente:$SHORT_SHA
+      - -t
+      - gcr.io/$PROJECT_ID/edualerta
+      - --build-arg
+      - VITE_SUPABASE_URL=${_VITE_SUPABASE_URL}
+      - --build-arg
+      - VITE_SUPABASE_ANON_KEY=${_VITE_SUPABASE_ANON_KEY}
+      - --build-arg
+      - VITE_N8N_CERRAR_CASO_URL=${_VITE_N8N_CERRAR_CASO_URL}
+      - --build-arg
+      - VITE_N8N_CARGAR_NOTAS_URL=${_VITE_N8N_CARGAR_NOTAS_URL}
+      - --build-arg
+      - VITE_N8N_AGENDAR_REUNION_URL=${_VITE_N8N_AGENDAR_REUNION_URL}
+      - --build-arg
+      - VITE_N8N_ENCUESTA_URL=${_VITE_N8N_ENCUESTA_URL}
       - .
-  - name: gcr.io/cloud-builders/docker
-    args: [push, $_REGION-docker.pkg.dev/$PROJECT_ID/$_REPO/puente:$SHORT_SHA]
-  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
-    entrypoint: gcloud
-    args:
-      - run
-      - deploy
-      - puente
-      - --image=$_REGION-docker.pkg.dev/$PROJECT_ID/$_REPO/puente:$SHORT_SHA
-      - --region=$_REGION
-      - --platform=managed
-      - --allow-unauthenticated
-      - --port=8080
+images:
+  - gcr.io/$PROJECT_ID/edualerta
 
 substitutions:
-  _REGION: us-central1
-  _REPO: puente
-  _VITE_SUPABASE_URL: ''
-  _VITE_SUPABASE_ANON_KEY: ''
-  _VITE_N8N_CERRAR_CASO_URL: ''
-  _VITE_N8N_CARGAR_NOTAS_URL: ''
+  _VITE_SUPABASE_URL: 'https://ywizmqgsxlkqcmovhrqt.supabase.co'
+  _VITE_SUPABASE_ANON_KEY: 'sb_publishable_gLTtrJKzGSe-bkayVKi6Lg_LltKMFwp'
+  _VITE_N8N_CERRAR_CASO_URL: 'https://josue1097.app.n8n.cloud/webhook/puente-cerrar-caso'
+  _VITE_N8N_CARGAR_NOTAS_URL: 'https://josue1097.app.n8n.cloud/webhook/puente-cargar-notas'
+  _VITE_N8N_AGENDAR_REUNION_URL: 'https://josue1097.app.n8n.cloud/webhook/puente-agendar-reunion'
+  _VITE_N8N_ENCUESTA_URL: 'https://josue1097.app.n8n.cloud/webhook/puente-encuesta-docente'
 
 options:
   logging: CLOUD_LOGGING_ONLY

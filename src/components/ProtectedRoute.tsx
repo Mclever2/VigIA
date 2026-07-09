@@ -7,8 +7,13 @@ export default function ProtectedRoute() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-100">
-        <p className="text-slate-500">Cargando…</p>
+      <div className="grid min-h-screen place-items-center bg-cream">
+        <div className="flex items-center gap-2.5 text-ink-faint">
+          <span className="grid h-9 w-9 animate-pulse place-items-center overflow-hidden rounded-xl border border-line/70 bg-white p-1">
+            <img src="/edualerta.png" alt="EduAlerta" className="h-full w-full object-contain" />
+          </span>
+          <span className="text-sm font-medium">Cargando…</span>
+        </div>
       </div>
     )
   }

@@ -12,3 +12,7 @@ dist
 .idea/
 .DS_Store
 *.log
+GUIA_PRUEBAS.md
+.claude
+cloudbuild.yaml
+
